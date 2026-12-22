@@ -1,0 +1,10 @@
+{
+  "name": "dua-go",
+  "version": "0.1.0",
+  "description": "A Claude team who prays for you.",
+  "author": { "name": "Mehranumr", "url": "https://github.com/Mehranumr" },
+  "homepage": "https://github.com/Mehranumr/dua-go",
+  "repository": "https://github.com/Mehranumr/dua-go",
+  "license": "MIT",
+  "keywords": ["dua", "prayer", "islam", "quran", "agents"]
+}

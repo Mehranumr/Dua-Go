@@ -1,0 +1,8 @@
+{
+  "name": "dua-go",
+  "description": "Marketplace for the dua-go plugin.",
+  "owner": { "name": "Mehranumr" },
+  "plugins": [
+    { "name": "dua-go", "source": "./", "description": "A Claude team who prays for you." }
+  ]
+}
