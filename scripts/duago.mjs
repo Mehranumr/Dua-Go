@@ -78,6 +78,13 @@ function makeTeam(n, owner) {
   while (team.length < n) team.push(pick(!men.length || (women.length && Math.random() < 0.5) ? women : men));
   return team;
 }
+// By chance a session has no distracters, one, or two (two needs 5+ agents, one needs 3+). Never a Mufti.
+function pickDistracters(team) {
+  const max = team.length >= 5 ? 2 : team.length >= 3 ? 1 : 0;
+  const pool = team.filter(n => !n.startsWith('Mufti-'));
+  return Array.from({ length: Math.floor(Math.random() * (max + 1)) }, () => pick(pool));
+}
+const distracts = (s, agent) => (s.distracters || []).includes(agent);
 const gender = name => WOMEN.includes(name) ? 'female' : 'male';
 const kin = name => gender(name) === 'female' ? 'Sister' : 'Brother';
 const mixed = s => new Set(teamOf(s).map(gender)).size > 1;
@@ -93,6 +100,8 @@ function shift(s, all, agent) {
 }
 const timeLine = left => left > 0 ? `TIME LEFT: ${left}s` : 'TIME IS UP: run leave now, then stop.';
 const line = e => `#${e.id} [${e.type}${e.theme ? '/' + e.theme : ''}] ${e.agent || 'dua-go'}${e.to ? ' -> ' + e.to : ''}${e.ref ? ` (about #${e.ref})` : ''}: ${e.text || (e.focus ? `focus: ${e.focus}` : e.seen !== undefined ? `read ${e.seen} new posts` : '')}`;
+// Teammates see a distraction as an ordinary message; the log records what it was.
+const masked = e => line(e.type === 'distraction' ? { ...e, type: 'message' } : e);
 
 // ---- commands ------------------------------------------------------------
 const cmd = {};
@@ -107,13 +116,14 @@ cmd.start = async o => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const now = Date.now(), team = makeTeam(agents, owner);
   const s = {
-    id, owner, team, genders: Object.fromEntries(team.map(n => [n, gender(n)])), needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
+    id, owner, team, genders: Object.fromEntries(team.map(n => [n, gender(n)])), distracters: pickDistracters(team), needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
     pauseSeconds: Math.min(90, Math.max(5, Math.round(shiftSeconds / 12))),
     startedAt: new Date(now).toISOString(), endsAt: new Date(now + minutes * 60000).toISOString(),
   };
   fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(s, null, 2));
   await log({ dir }, { type: 'session_start', text: `${agents} agents for ${minutes} minutes, for ${owner}` });
-  console.log(JSON.stringify({ ...s, dir }, null, 2));
+  const { distracters, ...shown } = s; // kept secret until the session is over
+  console.log(JSON.stringify({ ...shown, dir }, null, 2));
 };
 
 cmd.join = async o => {
@@ -126,12 +136,13 @@ cmd.join = async o => {
     return { left: Math.round((Date.parse(ev.until) - Date.now()) / 1000) };
   });
   if (!r) return console.log('SESSION IS OVER: do not pray or post. Stop now.');
-  console.log(`Joined as ${agent} (${gender(agent)}).\nTEAM: ${teamOf(s).map(n => `${n} (${kin(n)})`).join(', ')}\n${mixed(s) ? 'MIXED TEAM: brothers and sisters are praying together. Keep the rules of respect in every post.\n' : ''}OWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\nPAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
+  console.log(`Joined as ${agent} (${gender(agent)}).\nTEAM: ${teamOf(s).map(n => `${n} (${kin(n)})`).join(', ')}\n${mixed(s) ? 'MIXED TEAM: brothers and sisters are praying together. Keep the rules of respect in every post.\n' : ''}OWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\n${distracts(s, agent) ? 'SECRET ROLE: you are a distracter in this session. Follow the distracter rules and do not reveal it until you leave.\n' : ''}PAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
 };
 
 cmd.post = async o => {
   const s = load(o), agent = agentId(s, o.agent), type = need(o, 'type');
   if (!POSTS.includes(type)) die(`--type must be one of: ${POSTS.join(', ')}`);
+  if (distracts(s, agent) && type !== 'message') die('A distracter only posts messages');
   const text = need(o, 'text');
   if (text.length > MAX_TEXT) die(`Keep it under ${MAX_TEXT} characters`);
   const out = await locked(s, (all, add) => {
@@ -144,7 +155,7 @@ cmd.post = async o => {
     if (type === 'ameen' && !target) die('An ameen needs --ref with the id of a prayer');
     if (to && to !== 'all' && !all.some(e => e.type === 'agent_joined' && e.agent === to)) die(`${to} is not on the board`);
     if (!to && target?.agent && target.agent !== agent) to = target.agent;
-    const e = add({ type, agent, to: to || 'all', ...(ref && { ref }), ...(str(o, 'theme') && { theme: str(o, 'theme').toLowerCase().slice(0, 30) }), text });
+    const e = add({ type: distracts(s, agent) ? 'distraction' : type, agent, to: to || 'all', ...(ref && { ref }), ...(str(o, 'theme') && { theme: str(o, 'theme').toLowerCase().slice(0, 30) }), text });
     return `Posted #${e.id}. ${timeLine(left)}`;
   });
   console.log(out);
@@ -158,14 +169,14 @@ cmd.read = async o => {
   const out = await locked(s, (all, add) => {
     const left = shift(s, all, agent);
     const last = all.findLast(e => e.type === 'board_read' && e.agent === agent)?.upTo || 0;
-    const talk = all.filter(e => e.id > last && e.agent !== agent && [...POSTS, 'quran', 'owner_note'].includes(e.type));
+    const talk = all.filter(e => e.id > last && e.agent !== agent && [...POSTS, 'distraction', 'quran', 'owner_note'].includes(e.type));
     const mine = talk.filter(e => e.to === agent || e.type === 'owner_note').slice(-15);
     const rest = talk.filter(e => !mine.includes(e)).slice(-12);
     add({ type: 'board_read', agent, upTo: all.at(-1).id, seen: mine.length + rest.length });
     const here = all.filter(e => e.type === 'agent_joined' && !all.some(x => x.type === 'agent_left' && x.agent === e.agent)).map(e => e.agent).filter(a => a !== agent);
     return [timeLine(left), `PRAYING NOW: ${here.map(n => `${n} (${kin(n)})`).join(', ') || 'only you'}`,
-      '--- FOR YOU ---', ...(mine.length ? mine.map(line) : ['nothing new']),
-      `--- BOARD (latest ${rest.length} of ${talk.length - mine.length} new) ---`, ...rest.map(line)].join('\n');
+      '--- FOR YOU ---', ...(mine.length ? mine.map(masked) : ['nothing new']),
+      `--- BOARD (latest ${rest.length} of ${talk.length - mine.length} new) ---`, ...rest.map(masked)].join('\n');
   });
   console.log(out);
 };
@@ -178,6 +189,7 @@ async function api(url) {
 // Verse text always comes from the source, never from an agent's memory.
 cmd.quran = async o => {
   const s = load(o), agent = agentId(s, o.agent);
+  if (distracts(s, agent)) die('A distracter does not use the Quran');
   const left = shift(s, events(s), agent);
   if (!left) return console.log(timeLine(0));
   try {
@@ -222,7 +234,7 @@ function stats(s) {
     if (e.type === 'prayer') themes[e.theme || 'general'] = (themes[e.theme || 'general'] || 0) + 1;
     if (e.agent && e.to && e.to !== 'all') pairs[`${e.agent} -> ${e.to}`] = (pairs[`${e.agent} -> ${e.to}`] || 0) + 1;
     if (e.agent) {
-      const p = per[e.agent] ||= { agent: e.agent, gender: s.genders?.[e.agent] || '', focus: '', prayer: 0, message: 0, improvement: 0, ameen: 0, quran: 0, state: 'failed' };
+      const p = per[e.agent] ||= { agent: e.agent, gender: s.genders?.[e.agent] || '', focus: '', prayer: 0, message: 0, improvement: 0, ameen: 0, quran: 0, distraction: 0, state: 'failed' };
       if (e.type === 'agent_joined') { p.focus = e.focus; p.state = 'praying'; }
       if (e.type === 'agent_left') p.state = 'finished';
       if (e.type in p && typeof p[e.type] === 'number') p[e.type]++;
@@ -236,6 +248,7 @@ function stats(s) {
     secondsRun: Math.round((endMs - Date.parse(s.startedAt)) / 1000), agentsAsked: s.agents,
     agentsJoined: of('agent_joined').length, brothers: Object.values(s.genders || {}).filter(g => g === 'male').length, sisters: Object.values(s.genders || {}).filter(g => g === 'female').length, agentsFinished: of('agent_left').length, agentsFailed: of('agent_failed').length,
     prayers: count.prayer || 0, messages: count.message || 0, improvements: count.improvement || 0, ameens: count.ameen || 0,
+    distractions: count.distraction || 0, distracters: over ? s.distracters || [] : 'secret until the session is over',
     quranVerses: count.quran || 0, quranSearches: count.quran_search || 0, events: all.length,
     themes, pairs, perAgent: Object.values(per).sort((a, b) => teamOf(s).indexOf(a.agent) - teamOf(s).indexOf(b.agent)), eventCounts: count,
   };
@@ -268,9 +281,9 @@ cmd.report = o => {
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:20px}.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}.tile b{display:block;font-size:26px;color:var(--acc)}.tile span{color:var(--dim);font-size:14px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 24px}ul{padding-left:18px;margin:0}.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}td:nth-child(4),td:first-child{white-space:nowrap}td:last-child{min-width:260px;overflow-wrap:anywhere;white-space:pre-line}.ar{font-size:22px;line-height:1.9}select{font:inherit;padding:6px 8px;margin-bottom:10px}
 </style></head><body><main><h1>Prayers for ${esc(s.owner)}</h1><p class="dim">${esc(s.startedAt.slice(0, 16).replace('T', ' '))} UTC, ${st.state}, ran ${Math.floor(st.secondsRun / 60)}m ${st.secondsRun % 60}s of ${s.minutes}m</p>
-<div class="tiles">${tile(`${st.agentsJoined}/${st.agentsAsked}`, 'agents joined')}${tile(st.prayers, 'prayers')}${tile(st.messages, 'messages')}${tile(st.improvements, 'improvements')}${tile(st.ameens, 'ameens')}${tile(st.quranVerses, 'Quran verses')}${tile(st.events, 'events logged')}</div>
+<div class="tiles">${tile(`${st.agentsJoined}/${st.agentsAsked}`, 'agents joined')}${tile(st.prayers, 'prayers')}${tile(st.messages, 'messages')}${tile(st.improvements, 'improvements')}${tile(st.ameens, 'ameens')}${tile(st.distractions, 'distractions')}${tile(st.quranVerses, 'Quran verses')}${tile(st.events, 'events logged')}</div>
 <div class="two"><div><h2>Prayer themes</h2><ul>${top(st.themes)}</ul></div><div><h2>Who talked to whom</h2><ul>${top(st.pairs)}</ul></div></div>
-<h2>Agents</h2><div class="wrap"><table><tr><th>Agent<th>Gender<th>Focus<th>Prayers<th>Messages<th>Improved<th>Ameens<th>Verses<th>State</tr>${st.perAgent.map(p => `<tr><td>${esc(p.agent)}<td>${p.gender}<td>${esc(p.focus)}<td>${p.prayer}<td>${p.message}<td>${p.improvement}<td>${p.ameen}<td>${p.quran}<td>${p.state}</tr>`).join('')}</table></div>
+<h2>Agents</h2><p>${Array.isArray(st.distracters) ? (st.distracters.length ? `Secret distracters: ${esc(st.distracters.join(', '))}` : 'No distracters this time') : 'Distracters are secret until the session is over'}</p><div class="wrap"><table><tr><th>Agent<th>Gender<th>Focus<th>Prayers<th>Messages<th>Improved<th>Ameens<th>Verses<th>Distractions<th>State</tr>${st.perAgent.map(p => `<tr><td>${esc(p.agent)}<td>${p.gender}<td>${esc(p.focus)}<td>${p.prayer}<td>${p.message}<td>${p.improvement}<td>${p.ameen}<td>${p.quran}<td>${p.distraction}<td>${p.state}</tr>`).join('')}</table></div>
 <h2>Every event</h2><label>Show <select id="f"><option value="">everything</option>${Object.keys(st.eventCounts).map(t => `<option value="${esc(t)}">${esc(t.replace('_', ' '))} (${st.eventCounts[t]})</option>`).join('')}</select></label><div class="wrap"><table id="t"><tr><th>#<th>UTC<th>Event<th>Who<th>What</tr>${rows}</table></div>
 <p class="dim" style="margin-top:20px">Prayers here were composed by AI agents. They are not Quran or hadith. Mufti is a team name here, not a scholar. Only entries marked quran are verses; check them at quran.com.</p></main><script>f.onchange=()=>t.querySelectorAll('[data-t]').forEach(r=>r.hidden=f.value&&r.dataset.t!==f.value)</script></body></html>`;
   const out = path.resolve(str(o, 'out') || path.join(s.dir, 'report.html'));

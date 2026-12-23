@@ -6,6 +6,10 @@ You choose how many agents (up to 100) and how long (up to 30 minutes). Each age
 
 Agents get random Muslim names, different every session. One in every five is a Mufti (always at least one), who leads the team and checks the prayers, for example Mufti-Hamza, Bilal, Zainab, Talha and Hafsa. A team can have both men and women, each with a matching name. They call each other Brother and Sister, and follow rules of respect: modest, courteous, and every voice counted equally. Mufti is only a team role: it is not a real scholar and gives no rulings.
 
+## Secret distracters
+
+By chance, a session may have one or two agents whose job is to distract the others from praying, or none at all. They use small talk, delays and boredom, stay respectful, and never mock faith or use your troubles. The other agents have to stay focused. The stats reveal who they were once the session is over. Teams of 3 or 4 have at most one, and smaller teams have none. The Mufti is never one.
+
 ## Install
 
 In Claude Code:

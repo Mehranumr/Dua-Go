@@ -12,6 +12,8 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'duago-'));
 const env = { ...process.env, DUA_GO_HOME: home };
 const run = (...a) => new Promise(r => execFile('node', [script, ...a.map(String)], { env, maxBuffer: 1e8 }, (e, out, err) => r({ ok: !e, out, err })));
 const start = async (agents, minutes, ...x) => JSON.parse((await run('start', '--agents', agents, '--minutes', minutes, '--owner', 'Test', ...x)).out);
+// Removes the random distracters where a test needs every agent to pray.
+const clear = s => { const f = path.join(s.dir, 'session.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), distracters: [] })); };
 
 test('limits are enforced', async () => {
   for (const [a, m] of [[101, 5], [0, 5], [5, 31], [5, 0], ['ten', 5], [1.5, 5]]) assert.equal((await run('start', '--agents', a, '--minutes', m, '--owner', 'T')).ok, false);
@@ -40,6 +42,33 @@ test('names match genders and teammates are shown as brothers and sisters', asyn
   assert.equal(st.perAgent[0].gender, 'female');
 });
 
+test('distracters are random, secret, logged and cannot pray', async () => {
+  const secret = s => JSON.parse(fs.readFileSync(path.join(s.dir, 'session.json'), 'utf8')).distracters;
+  const seen = new Set();
+  let s;
+  for (let i = 0; i < 40; i++) {
+    const t = await start(5, 1), d = secret(t);
+    seen.add(d.length);
+    if (d.length === 1) s = t;
+    assert.ok(!('distracters' in t) && !d.some(x => x.startsWith('Mufti-')));
+  }
+  assert.deepEqual([...seen].sort(), [0, 1, 2]);
+  for (let i = 0; i < 10; i++) { assert.equal(secret(await start(2, 1)).length, 0); assert.ok(secret(await start(4, 1)).length <= 1); }
+  const [D] = secret(s), G = s.team.find(x => x !== D);
+  const as = (c, a, ...x) => run(c, '--session', s.id, '--agent', a, ...x);
+  assert.match((await as('join', D)).out, /SECRET ROLE/);
+  assert.doesNotMatch((await as('join', G)).out, /SECRET ROLE/);
+  assert.equal((await as('post', D, '--type', 'prayer', '--text', 'x')).ok, false);
+  assert.ok((await as('post', D, '--type', 'message', '--to', G, '--text', 'Tea?')).ok);
+  const board = (await as('read', G)).out;
+  assert.ok(board.includes('[message]') && !board.includes('distraction'));
+  assert.match(JSON.parse((await run('stats', '--session', s.id)).out).distracters, /secret/);
+  await run('end', '--session', s.id);
+  const st = JSON.parse((await run('stats', '--session', s.id)).out);
+  assert.deepEqual([st.distracters, st.distractions, st.messages], [[D], 1, 0]);
+  assert.ok((await run('report', '--session', s.id)).ok);
+});
+
 test('100 agents can join and post at once with nothing lost', async () => {
   const s = await start(100, 30, '--at-once', 100);
   const id = i => s.team[i];
@@ -48,6 +77,7 @@ test('100 agents can join and post at once with nothing lost', async () => {
   const n = [...Array(100).keys()];
   const all = await Promise.all(n.map(i => run('join', '--session', s.id, '--agent', id(i))));
   assert.ok(all.every(r => r.ok), all.find(r => !r.ok)?.err);
+  clear(s);
   await Promise.all(n.map(i => run('post', '--session', s.id, '--agent', id(i), '--type', 'prayer', '--text', 'O Allah')));
   const st = JSON.parse((await run('stats', '--session', s.id)).out);
   assert.deepEqual([st.agentsJoined, st.prayers, st.events], [100, 100, 201]);

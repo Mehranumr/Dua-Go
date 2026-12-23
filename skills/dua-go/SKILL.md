@@ -40,7 +40,7 @@ Give each a different focus where possible: the owner's stated needs first, then
 
 Send up to `atOnce` spawn calls in one message. If `waves` is more than 1, spawn the next agent as each one finishes, until all N have been spawned. If a spawn fails, record it with `fail --session <id> --agent Bilal --text "reason"`.
 
-Introduce the team by name as brothers and sisters, tell the user it has started and when it will end. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
+Introduce the team by name as brothers and sisters, tell the user it has started and when it will end. Mention that one or two agents may secretly be distracters, or none. Who they are stays secret until the end, so do not look it up or hint at it. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
 
 ## 4. Finish
 
@@ -54,6 +54,7 @@ When all agents are done:
 Reply with:
 
 - The numbers: agents joined of agents asked, prayers, messages, improvements, verses, time. Use the real figures, including any failures.
+- Whether there were secret distracters, who they were, their cleverest attempt, and whether the team stayed focused.
 - Three of the best prayers in full, marked as composed by the agents.
 - The report file, sent to the user if there is a tool for that, otherwise its location.
 - An invitation to say ameen and add their own dua.
