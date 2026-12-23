@@ -20,9 +20,18 @@ test('limits are enforced', async () => {
   assert.equal(s.shiftSeconds, 450);
 });
 
+test('teams get random names with a Mufti', async () => {
+  for (const [n, m] of [[1, 1], [3, 1], [5, 1], [9, 1], [10, 2]]) assert.equal((await start(n, 1)).team.filter(x => x.startsWith('Mufti-')).length, m);
+  assert.notDeepEqual((await start(20, 1)).team, (await start(20, 1)).team);
+  const s = await start(100, 1, '--owner', 'Bilal Hamza');
+  assert.ok(!s.team.some(x => /^(Mufti-)?(Bilal|Hamza)$/.test(x)));
+});
+
 test('100 agents can join and post at once with nothing lost', async () => {
   const s = await start(100, 30, '--at-once', 100);
-  const id = i => 'dua-' + String(i + 1).padStart(3, '0');
+  const id = i => s.team[i];
+  assert.equal(new Set(s.team.map(x => x.replace('Mufti-', ''))).size, 100);
+  assert.equal(s.team.filter(x => x.startsWith('Mufti-')).length, 20);
   const n = [...Array(100).keys()];
   const all = await Promise.all(n.map(i => run('join', '--session', s.id, '--agent', id(i))));
   assert.ok(all.every(r => r.ok), all.find(r => !r.ok)?.err);
@@ -31,26 +40,26 @@ test('100 agents can join and post at once with nothing lost', async () => {
   assert.deepEqual([st.agentsJoined, st.prayers, st.events], [100, 100, 201]);
   const ids = (await run('log', '--session', s.id, '--json')).out.trim().split('\n').map(l => JSON.parse(l).id);
   assert.equal(new Set(ids).size, 201);
-  assert.equal((await run('join', '--session', s.id, '--agent', 'dua-101')).ok, false);
+  assert.equal((await run('join', '--session', s.id, '--agent', 'Nobody')).ok, false);
 });
 
 test('agents talk, improve, and are stopped by time and by end', async () => {
-  const s = await start(2, 1);
+  const s = await start(2, 1), [A, B] = s.team;
   const as = (c, a, ...x) => run(c, '--session', s.id, '--agent', a, ...x);
-  await as('join', 'dua-001'); await as('join', 'dua-002');
-  assert.match((await as('post', 'dua-001', '--type', 'prayer', '--theme', 'health', '--text', 'اللهم <script>x</script>')).out, /Posted #4/);
-  assert.ok((await as('post', 'dua-002', '--type', 'improvement', '--ref', 4, '--text', 'better')).ok);
-  assert.equal((await as('post', 'dua-002', '--type', 'improvement', '--ref', 999, '--text', 'x')).ok, false);
-  assert.match((await as('read', 'dua-001')).out, /FOR YOU ---\n#5 \[improvement\] dua-002 -> dua-001/);
-  assert.match((await as('leave', 'dua-001')).out, /still have/);
+  await as('join', A); await as('join', B);
+  assert.match((await as('post', A, '--type', 'prayer', '--theme', 'health', '--text', 'اللهم <script>x</script>')).out, /Posted #4/);
+  assert.ok((await as('post', B, '--type', 'improvement', '--ref', 4, '--text', 'better')).ok);
+  assert.equal((await as('post', B, '--type', 'improvement', '--ref', 999, '--text', 'x')).ok, false);
+  assert.match((await as('read', A)).out, new RegExp(`FOR YOU ---\\n#5 \\[improvement\\] ${B} -> ${A}`));
+  assert.match((await as('leave', A)).out, /still have/);
   const html = fs.readFileSync((await run('report', '--session', s.id)).out.trim(), 'utf8');
   assert.ok(!html.includes('<script>x'));
   const f = path.join(home, 'sessions', s.id, 'events.jsonl');
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/"until":"[^"]+"/, '"until":"2020-01-01T00:00:00Z"'));
-  assert.match((await as('post', 'dua-001', '--type', 'message', '--text', 'late')).out, /TIME IS UP/);
-  assert.match((await as('leave', 'dua-001')).out, /has left/);
+  assert.match((await as('post', A, '--type', 'message', '--text', 'late')).out, /TIME IS UP/);
+  assert.match((await as('leave', A)).out, /has left/);
   await run('end', '--session', s.id);
-  assert.match((await as('read', 'dua-002')).out, /TIME IS UP/);
+  assert.match((await as('read', B)).out, /TIME IS UP/);
 });
 
 test('verses come from the source, and failures are logged', async () => {
@@ -60,10 +69,10 @@ test('verses come from the source, and failures are logged', async () => {
     r.end(JSON.stringify({ code: 200, data: [{ text: 'ARABIC', surah }, { text: 'ENGLISH', surah }] }));
   }).listen(0);
   env.DUA_GO_QURAN_API = `http://127.0.0.1:${srv.address().port}`;
-  const s = await start(1, 1);
-  await run('join', '--session', s.id, '--agent', 'dua-001');
-  assert.match((await run('quran', '--session', s.id, '--agent', 'dua-001', '--verse', '2:201')).out, /ARABIC\nAl-Baqara 2:201: ENGLISH/);
-  assert.match((await run('quran', '--session', s.id, '--agent', 'dua-001', '--verse', '2:999')).err, /from memory/);
+  const s = await start(1, 1), [A] = s.team;
+  await run('join', '--session', s.id, '--agent', A);
+  assert.match((await run('quran', '--session', s.id, '--agent', A, '--verse', '2:201')).out, /ARABIC\nAl-Baqara 2:201: ENGLISH/);
+  assert.match((await run('quran', '--session', s.id, '--agent', A, '--verse', '2:999')).err, /from memory/);
   srv.close();
   const st = JSON.parse((await run('stats', '--session', s.id)).out);
   assert.deepEqual([st.quranVerses, st.eventCounts.quran_failed], [1, 1]);

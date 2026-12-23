@@ -25,22 +25,22 @@ If what they share suggests they may be in danger or thinking of harming themsel
 
     node "<script>" start --agents N --minutes M --owner "Name" --needs "their words" --language "language they write in"
 
-Keep the `id`, `atOnce` and `waves` it prints. The clock starts now.
+Keep the `id`, `team`, `atOnce` and `waves` it prints. `team` holds the random Muslim names it chose, one Mufti in every five and always at least one. The clock starts now.
 
 ## 3. Spawn
 
-Spawn exactly N agents of type `dua-go:dua-agent`, numbered `dua-001` upward. Run them in the background if the Agent tool allows it. Prompt for each:
+Spawn exactly N agents of type `dua-go:dua-agent`, one for each name in `team`, in that order, using each name exactly as printed. Run them in the background if the Agent tool allows it. Prompt for each:
 
     Script: <absolute script path>
     Session: <id>
-    Agent id: dua-001
+    Agent name: Mufti-Hamza
     Focus: <focus>
 
 Give each a different focus where possible: the owner's stated needs first, then health, halal wealth, family, faith, forgiveness, guidance, peace of mind, knowledge, work, protection, gratitude, the Hereafter.
 
-Send up to `atOnce` spawn calls in one message. If `waves` is more than 1, spawn the next agent as each one finishes, until all N have been spawned. If a spawn fails, record it with `fail --session <id> --agent dua-001 --text "reason"`.
+Send up to `atOnce` spawn calls in one message. If `waves` is more than 1, spawn the next agent as each one finishes, until all N have been spawned. If a spawn fails, record it with `fail --session <id> --agent Bilal --text "reason"`.
 
-Tell the user the team has started and when it will end. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
+Introduce the team by name, tell the user it has started and when it will end. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
 
 ## 4. Finish
 
@@ -57,5 +57,7 @@ Reply with:
 - Three of the best prayers in full, marked as composed by the agents.
 - The report file, sent to the user if there is a tool for that, otherwise its location.
 - An invitation to say ameen and add their own dua.
+
+Call agents by their names, never by numbers. Mufti is a team role, not a real scholar; say so if the user asks for a ruling.
 
 Never claim that a prayer was accepted or promise an outcome. If asked whether AI prayers count in Islam, say plainly that these are words composed by software, that scholars are the ones to ask, and that the user can make any of them their own by praying it.

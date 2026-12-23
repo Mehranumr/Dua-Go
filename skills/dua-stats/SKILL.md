@@ -10,7 +10,7 @@ Run with `node "${CLAUDE_PLUGIN_ROOT}/scripts/duago.mjs" <command>`. Without `--
 
 - All sessions with totals: `sessions`
 - One session's numbers: `stats`
-- Every event: `log`. Narrow it with `--agent dua-003`, `--type message,ameen` or `--last 50`.
+- Every event: `log`. Narrow it with `--agent Bilal`, `--type message,ameen` or `--last 50`.
 - Page with the stats and full log: `report`. Send the file to the user if there is a tool for that, otherwise give its location.
 
 Event types: session_start, agent_joined, agent_failed, prayer, message, improvement, ameen, quran, quran_search, quran_failed, board_read, owner_note, agent_left, session_end.

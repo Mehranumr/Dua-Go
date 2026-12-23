@@ -8,6 +8,8 @@ const HOME = process.env.DUA_GO_HOME || path.join(os.homedir(), '.dua-go');
 const API = process.env.DUA_GO_QURAN_API || 'https://api.alquran.cloud/v1';
 const MAX_AGENTS = 100, MAX_MINUTES = 30, MAX_TEXT = 2000;
 const POSTS = ['prayer', 'message', 'improvement', 'ameen'];
+const MEN = 'Abdullah Abdulrahman Adnan Ahsan Ali Ammar Anas Arif Arslan Asad Asim Atif Bilal Danish Ehsan Faisal Farhan Faraz Farooq Fawad Hamid Hamza Haris Hasan Hisham Husain Imran Irfan Jawad Junaid Kamran Kashif Khalid Luqman Mansoor Mubashir Mudassir Muneeb Mustafa Nabeel Nadeem Naveed Noman Omar Owais Qasim Rashid Rizwan Saad Saeed Salman Shahid Sohail Sufyan Tahir Talha Tariq Umair Usama Usman Waleed Waqas Yasir Zaid Zain Zubair'.split(' ');
+const WOMEN = 'Afifa Aisha Amina Anum Aqsa Areeba Asma Ayesha Bushra Dania Farah Fatima Fiza Hafsa Hajra Halima Hina Hira Huda Iqra Javeria Khadija Khansa Laiba Lubna Madiha Mahnoor Maryam Mehwish Nadia Naila Nida Noor Rabia Rahma Ruqayyah Saba Sadia Safiyyah Saima Salma Samina Sana Sawda Sumayyah Tayyaba Uzma Yumna Zahra Zainab Zara'.split(' ');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 class Oops extends Error {}
 const die = m => { throw new Oops(m); };
@@ -67,7 +69,19 @@ async function locked(s, fn) {
   } finally { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
 }
 const log = (s, e) => locked(s, (_, add) => add(e));
-const agentId = v => /^dua-\d{3}$/.test(v || '') ? v : die('--agent must look like dua-001');
+const pick = list => list.splice(Math.floor(Math.random() * list.length), 1)[0];
+// Unique random names. One in every five is a Mufti, and there is always at least one.
+function makeTeam(n, owner) {
+  const taken = owner.toLowerCase().split(/\s+/), free = l => l.filter(x => !taken.includes(x.toLowerCase()));
+  const men = free(MEN), muftis = Math.max(1, Math.floor(n / 5));
+  const team = Array.from({ length: muftis }, () => `Mufti-${pick(men)}`);
+  const rest = [...men, ...free(WOMEN)];
+  while (team.length < n) team.push(pick(rest));
+  return team;
+}
+// Sessions made before 0.2.0 have no team list and use dua-001 style ids.
+const teamOf = s => s.team || Array.from({ length: s.agents }, (_, i) => `dua-${String(i + 1).padStart(3, '0')}`);
+const agentId = (s, v) => teamOf(s).find(n => n.toLowerCase() === String(v || '').toLowerCase()) || die(`${v || 'That'} is not in this team. The team is: ${teamOf(s).join(', ')}`);
 const ended = all => all.some(e => e.type === 'session_end');
 function shift(s, all, agent) {
   const j = all.find(e => e.type === 'agent_joined' && e.agent === agent);
@@ -91,7 +105,7 @@ cmd.start = async o => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const now = Date.now();
   const s = {
-    id, owner, needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
+    id, owner, team: makeTeam(agents, owner), needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
     pauseSeconds: Math.min(90, Math.max(5, Math.round(shiftSeconds / 12))),
     startedAt: new Date(now).toISOString(), endsAt: new Date(now + minutes * 60000).toISOString(),
   };
@@ -101,8 +115,7 @@ cmd.start = async o => {
 };
 
 cmd.join = async o => {
-  const s = load(o), agent = agentId(o.agent);
-  if (Number(agent.slice(4)) < 1 || Number(agent.slice(4)) > s.agents) die(`This session has only ${s.agents} agents`);
+  const s = load(o), agent = agentId(s, o.agent);
   const r = await locked(s, (all, add) => {
     if (ended(all) || Date.now() >= Date.parse(s.endsAt)) return null;
     if (all.some(e => e.type === 'agent_joined' && e.agent === agent)) die(`${agent} has already joined`);
@@ -111,18 +124,18 @@ cmd.join = async o => {
     return { left: Math.round((Date.parse(ev.until) - Date.now()) / 1000) };
   });
   if (!r) return console.log('SESSION IS OVER: do not pray or post. Stop now.');
-  console.log(`Joined as ${agent}.\nOWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\nPAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
+  console.log(`Joined as ${agent}.\nTEAM: ${teamOf(s).join(', ')}\nOWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\nPAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
 };
 
 cmd.post = async o => {
-  const s = load(o), agent = agentId(o.agent), type = need(o, 'type');
+  const s = load(o), agent = agentId(s, o.agent), type = need(o, 'type');
   if (!POSTS.includes(type)) die(`--type must be one of: ${POSTS.join(', ')}`);
   const text = need(o, 'text');
   if (text.length > MAX_TEXT) die(`Keep it under ${MAX_TEXT} characters`);
   const out = await locked(s, (all, add) => {
     const left = shift(s, all, agent);
     if (!left) return timeLine(0);
-    let to = str(o, 'to'), ref = o.ref ? Number(o.ref) : null;
+    let to = str(o, 'to') && o.to !== 'all' ? agentId(s, o.to) : str(o, 'to'), ref = o.ref ? Number(o.ref) : null;
     const target = ref && all.find(e => e.id === ref);
     if (o.ref && !target) die(`There is no post #${o.ref}`);
     if (type === 'improvement' && target?.type !== 'prayer' && target?.type !== 'improvement') die('An improvement needs --ref with the id of a prayer');
@@ -136,7 +149,7 @@ cmd.post = async o => {
 };
 
 cmd.read = async o => {
-  const s = load(o), agent = agentId(o.agent);
+  const s = load(o), agent = agentId(s, o.agent);
   const pause = Math.min(90, Math.max(0, Number(o.wait) || 0));
   const before = shift(s, events(s), agent);
   if (pause && before) await sleep(Math.min(pause, before) * 1000);
@@ -162,7 +175,7 @@ async function api(url) {
 }
 // Verse text always comes from the source, never from an agent's memory.
 cmd.quran = async o => {
-  const s = load(o), agent = agentId(o.agent);
+  const s = load(o), agent = agentId(s, o.agent);
   const left = shift(s, events(s), agent);
   if (!left) return console.log(timeLine(0));
   try {
@@ -183,7 +196,7 @@ cmd.quran = async o => {
 };
 
 cmd.leave = async o => {
-  const s = load(o), agent = agentId(o.agent);
+  const s = load(o), agent = agentId(s, o.agent);
   console.log(await locked(s, (all, add) => {
     const left = shift(s, all, agent);
     if (left > s.pauseSeconds) return `You still have ${left}s. Keep praying; leave when time is up.`;
@@ -192,7 +205,7 @@ cmd.leave = async o => {
   }));
 };
 
-cmd.fail = async o => { const s = load(o); await log(s, { type: 'agent_failed', agent: agentId(o.agent), text: str(o, 'text') || '' }); console.log('Logged'); };
+cmd.fail = async o => { const s = load(o); await log(s, { type: 'agent_failed', agent: agentId(s, o.agent), text: str(o, 'text') || '' }); console.log('Logged'); };
 cmd.note = async o => { const s = load(o); await log(s, { type: 'owner_note', to: 'all', text: need(o, 'text').slice(0, MAX_TEXT) }); console.log('Posted to every agent'); };
 cmd.end = async o => {
   const s = load(o);
@@ -222,13 +235,13 @@ function stats(s) {
     agentsJoined: of('agent_joined').length, agentsFinished: of('agent_left').length, agentsFailed: of('agent_failed').length,
     prayers: count.prayer || 0, messages: count.message || 0, improvements: count.improvement || 0, ameens: count.ameen || 0,
     quranVerses: count.quran || 0, quranSearches: count.quran_search || 0, events: all.length,
-    themes, pairs, perAgent: Object.values(per).sort((a, b) => a.agent < b.agent ? -1 : 1), eventCounts: count,
+    themes, pairs, perAgent: Object.values(per).sort((a, b) => teamOf(s).indexOf(a.agent) - teamOf(s).indexOf(b.agent)), eventCounts: count,
   };
 }
 cmd.stats = o => { console.log(JSON.stringify(stats(load(o)), null, 2)); };
 cmd.log = o => {
   let all = events(load(o));
-  if (str(o, 'agent')) all = all.filter(e => e.agent === o.agent || e.to === o.agent);
+  if (str(o, 'agent')) { const a = agentId(load(o), o.agent); all = all.filter(e => e.agent === a || e.to === a); }
   if (str(o, 'type')) all = all.filter(e => o.type.split(',').includes(e.type));
   if (o.last) all = all.slice(-whole(o.last, 'last', 100000));
   for (const e of all) console.log(o.json ? JSON.stringify(e) : `${e.at} ${line(e)}`);
@@ -251,13 +264,13 @@ cmd.report = o => {
 :root{color-scheme:light dark;--bg:light-dark(#f7f8f6,#121715);--card:light-dark(#fff,#1b2220);--ink:light-dark(#18211d,#e8eeea);--dim:light-dark(#56635c,#a0ada6);--line:light-dark(#dbe1dc,#303a35);--acc:light-dark(#0b6b4b,#6fd0a7)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px 16px}h1{margin:0;font-size:26px}h2{font-size:18px;margin:32px 0 10px}p{margin:4px 0}.dim,small{color:var(--dim)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:20px}.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}.tile b{display:block;font-size:26px;color:var(--acc)}.tile span{color:var(--dim);font-size:14px}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 24px}ul{padding-left:18px;margin:0}.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{min-width:260px;overflow-wrap:anywhere;white-space:pre-line}.ar{font-size:22px;line-height:1.9}select{font:inherit;padding:6px 8px;margin-bottom:10px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 24px}ul{padding-left:18px;margin:0}.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}td:nth-child(4),td:first-child{white-space:nowrap}td:last-child{min-width:260px;overflow-wrap:anywhere;white-space:pre-line}.ar{font-size:22px;line-height:1.9}select{font:inherit;padding:6px 8px;margin-bottom:10px}
 </style></head><body><main><h1>Prayers for ${esc(s.owner)}</h1><p class="dim">${esc(s.startedAt.slice(0, 16).replace('T', ' '))} UTC, ${st.state}, ran ${Math.floor(st.secondsRun / 60)}m ${st.secondsRun % 60}s of ${s.minutes}m</p>
 <div class="tiles">${tile(`${st.agentsJoined}/${st.agentsAsked}`, 'agents joined')}${tile(st.prayers, 'prayers')}${tile(st.messages, 'messages')}${tile(st.improvements, 'improvements')}${tile(st.ameens, 'ameens')}${tile(st.quranVerses, 'Quran verses')}${tile(st.events, 'events logged')}</div>
 <div class="two"><div><h2>Prayer themes</h2><ul>${top(st.themes)}</ul></div><div><h2>Who talked to whom</h2><ul>${top(st.pairs)}</ul></div></div>
 <h2>Agents</h2><div class="wrap"><table><tr><th>Agent<th>Focus<th>Prayers<th>Messages<th>Improved<th>Ameens<th>Verses<th>State</tr>${st.perAgent.map(p => `<tr><td>${esc(p.agent)}<td>${esc(p.focus)}<td>${p.prayer}<td>${p.message}<td>${p.improvement}<td>${p.ameen}<td>${p.quran}<td>${p.state}</tr>`).join('')}</table></div>
 <h2>Every event</h2><label>Show <select id="f"><option value="">everything</option>${Object.keys(st.eventCounts).map(t => `<option value="${esc(t)}">${esc(t.replace('_', ' '))} (${st.eventCounts[t]})</option>`).join('')}</select></label><div class="wrap"><table id="t"><tr><th>#<th>UTC<th>Event<th>Who<th>What</tr>${rows}</table></div>
-<p class="dim" style="margin-top:20px">Prayers here were composed by AI agents. They are not Quran or hadith. Only entries marked quran are verses; check them at quran.com.</p></main><script>f.onchange=()=>t.querySelectorAll('[data-t]').forEach(r=>r.hidden=f.value&&r.dataset.t!==f.value)</script></body></html>`;
+<p class="dim" style="margin-top:20px">Prayers here were composed by AI agents. They are not Quran or hadith. Mufti is a team name here, not a scholar. Only entries marked quran are verses; check them at quran.com.</p></main><script>f.onchange=()=>t.querySelectorAll('[data-t]').forEach(r=>r.hidden=f.value&&r.dataset.t!==f.value)</script></body></html>`;
   const out = path.resolve(str(o, 'out') || path.join(s.dir, 'report.html'));
   fs.writeFileSync(out, html);
   console.log(out);
