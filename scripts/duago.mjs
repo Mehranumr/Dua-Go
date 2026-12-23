@@ -70,15 +70,17 @@ async function locked(s, fn) {
 }
 const log = (s, e) => locked(s, (_, add) => add(e));
 const pick = list => list.splice(Math.floor(Math.random() * list.length), 1)[0];
-// Unique random names. One in every five is a Mufti, and there is always at least one.
+// Unique random names, each agent a man or a woman by chance. Muftis are men. One in every five is a Mufti, and there is always at least one.
 function makeTeam(n, owner) {
   const taken = owner.toLowerCase().split(/\s+/), free = l => l.filter(x => !taken.includes(x.toLowerCase()));
-  const men = free(MEN), muftis = Math.max(1, Math.floor(n / 5));
+  const men = free(MEN), women = free(WOMEN), muftis = Math.max(1, Math.floor(n / 5));
   const team = Array.from({ length: muftis }, () => `Mufti-${pick(men)}`);
-  const rest = [...men, ...free(WOMEN)];
-  while (team.length < n) team.push(pick(rest));
+  while (team.length < n) team.push(pick(!men.length || (women.length && Math.random() < 0.5) ? women : men));
   return team;
 }
+const gender = name => WOMEN.includes(name) ? 'female' : 'male';
+const kin = name => gender(name) === 'female' ? 'Sister' : 'Brother';
+const mixed = s => new Set(teamOf(s).map(gender)).size > 1;
 // Sessions made before 0.2.0 have no team list and use dua-001 style ids.
 const teamOf = s => s.team || Array.from({ length: s.agents }, (_, i) => `dua-${String(i + 1).padStart(3, '0')}`);
 const agentId = (s, v) => teamOf(s).find(n => n.toLowerCase() === String(v || '').toLowerCase()) || die(`${v || 'That'} is not in this team. The team is: ${teamOf(s).join(', ')}`);
@@ -103,9 +105,9 @@ cmd.start = async o => {
   const id = new Date().toISOString().replace(/\D/g, '').slice(0, 17) + '-' + Math.random().toString(36).slice(2, 6);
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const now = Date.now();
+  const now = Date.now(), team = makeTeam(agents, owner);
   const s = {
-    id, owner, team: makeTeam(agents, owner), needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
+    id, owner, team, genders: Object.fromEntries(team.map(n => [n, gender(n)])), needs: str(o, 'needs') || '', language: str(o, 'language') || 'English', agents, minutes, atOnce, waves, shiftSeconds,
     pauseSeconds: Math.min(90, Math.max(5, Math.round(shiftSeconds / 12))),
     startedAt: new Date(now).toISOString(), endsAt: new Date(now + minutes * 60000).toISOString(),
   };
@@ -124,7 +126,7 @@ cmd.join = async o => {
     return { left: Math.round((Date.parse(ev.until) - Date.now()) / 1000) };
   });
   if (!r) return console.log('SESSION IS OVER: do not pray or post. Stop now.');
-  console.log(`Joined as ${agent}.\nTEAM: ${teamOf(s).join(', ')}\nOWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\nPAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
+  console.log(`Joined as ${agent} (${gender(agent)}).\nTEAM: ${teamOf(s).map(n => `${n} (${kin(n)})`).join(', ')}\n${mixed(s) ? 'MIXED TEAM: brothers and sisters are praying together. Keep the rules of respect in every post.\n' : ''}OWNER: ${s.owner}\nOWNER'S NEEDS (their words): ${s.needs || 'none given; pray for general good'}\nLANGUAGE: ${s.language}\nPAUSE BETWEEN ROUNDS: ${s.pauseSeconds}s\n${timeLine(r.left)}`);
 };
 
 cmd.post = async o => {
@@ -161,7 +163,7 @@ cmd.read = async o => {
     const rest = talk.filter(e => !mine.includes(e)).slice(-12);
     add({ type: 'board_read', agent, upTo: all.at(-1).id, seen: mine.length + rest.length });
     const here = all.filter(e => e.type === 'agent_joined' && !all.some(x => x.type === 'agent_left' && x.agent === e.agent)).map(e => e.agent).filter(a => a !== agent);
-    return [timeLine(left), `PRAYING NOW: ${here.join(', ') || 'only you'}`,
+    return [timeLine(left), `PRAYING NOW: ${here.map(n => `${n} (${kin(n)})`).join(', ') || 'only you'}`,
       '--- FOR YOU ---', ...(mine.length ? mine.map(line) : ['nothing new']),
       `--- BOARD (latest ${rest.length} of ${talk.length - mine.length} new) ---`, ...rest.map(line)].join('\n');
   });
@@ -220,7 +222,7 @@ function stats(s) {
     if (e.type === 'prayer') themes[e.theme || 'general'] = (themes[e.theme || 'general'] || 0) + 1;
     if (e.agent && e.to && e.to !== 'all') pairs[`${e.agent} -> ${e.to}`] = (pairs[`${e.agent} -> ${e.to}`] || 0) + 1;
     if (e.agent) {
-      const p = per[e.agent] ||= { agent: e.agent, focus: '', prayer: 0, message: 0, improvement: 0, ameen: 0, quran: 0, state: 'failed' };
+      const p = per[e.agent] ||= { agent: e.agent, gender: s.genders?.[e.agent] || '', focus: '', prayer: 0, message: 0, improvement: 0, ameen: 0, quran: 0, state: 'failed' };
       if (e.type === 'agent_joined') { p.focus = e.focus; p.state = 'praying'; }
       if (e.type === 'agent_left') p.state = 'finished';
       if (e.type in p && typeof p[e.type] === 'number') p[e.type]++;
@@ -232,7 +234,7 @@ function stats(s) {
   return {
     session: s.id, owner: s.owner, state: over ? 'finished' : 'running', minutesAsked: s.minutes,
     secondsRun: Math.round((endMs - Date.parse(s.startedAt)) / 1000), agentsAsked: s.agents,
-    agentsJoined: of('agent_joined').length, agentsFinished: of('agent_left').length, agentsFailed: of('agent_failed').length,
+    agentsJoined: of('agent_joined').length, brothers: Object.values(s.genders || {}).filter(g => g === 'male').length, sisters: Object.values(s.genders || {}).filter(g => g === 'female').length, agentsFinished: of('agent_left').length, agentsFailed: of('agent_failed').length,
     prayers: count.prayer || 0, messages: count.message || 0, improvements: count.improvement || 0, ameens: count.ameen || 0,
     quranVerses: count.quran || 0, quranSearches: count.quran_search || 0, events: all.length,
     themes, pairs, perAgent: Object.values(per).sort((a, b) => teamOf(s).indexOf(a.agent) - teamOf(s).indexOf(b.agent)), eventCounts: count,
@@ -268,7 +270,7 @@ cmd.report = o => {
 </style></head><body><main><h1>Prayers for ${esc(s.owner)}</h1><p class="dim">${esc(s.startedAt.slice(0, 16).replace('T', ' '))} UTC, ${st.state}, ran ${Math.floor(st.secondsRun / 60)}m ${st.secondsRun % 60}s of ${s.minutes}m</p>
 <div class="tiles">${tile(`${st.agentsJoined}/${st.agentsAsked}`, 'agents joined')}${tile(st.prayers, 'prayers')}${tile(st.messages, 'messages')}${tile(st.improvements, 'improvements')}${tile(st.ameens, 'ameens')}${tile(st.quranVerses, 'Quran verses')}${tile(st.events, 'events logged')}</div>
 <div class="two"><div><h2>Prayer themes</h2><ul>${top(st.themes)}</ul></div><div><h2>Who talked to whom</h2><ul>${top(st.pairs)}</ul></div></div>
-<h2>Agents</h2><div class="wrap"><table><tr><th>Agent<th>Focus<th>Prayers<th>Messages<th>Improved<th>Ameens<th>Verses<th>State</tr>${st.perAgent.map(p => `<tr><td>${esc(p.agent)}<td>${esc(p.focus)}<td>${p.prayer}<td>${p.message}<td>${p.improvement}<td>${p.ameen}<td>${p.quran}<td>${p.state}</tr>`).join('')}</table></div>
+<h2>Agents</h2><div class="wrap"><table><tr><th>Agent<th>Gender<th>Focus<th>Prayers<th>Messages<th>Improved<th>Ameens<th>Verses<th>State</tr>${st.perAgent.map(p => `<tr><td>${esc(p.agent)}<td>${p.gender}<td>${esc(p.focus)}<td>${p.prayer}<td>${p.message}<td>${p.improvement}<td>${p.ameen}<td>${p.quran}<td>${p.state}</tr>`).join('')}</table></div>
 <h2>Every event</h2><label>Show <select id="f"><option value="">everything</option>${Object.keys(st.eventCounts).map(t => `<option value="${esc(t)}">${esc(t.replace('_', ' '))} (${st.eventCounts[t]})</option>`).join('')}</select></label><div class="wrap"><table id="t"><tr><th>#<th>UTC<th>Event<th>Who<th>What</tr>${rows}</table></div>
 <p class="dim" style="margin-top:20px">Prayers here were composed by AI agents. They are not Quran or hadith. Mufti is a team name here, not a scholar. Only entries marked quran are verses; check them at quran.com.</p></main><script>f.onchange=()=>t.querySelectorAll('[data-t]').forEach(r=>r.hidden=f.value&&r.dataset.t!==f.value)</script></body></html>`;
   const out = path.resolve(str(o, 'out') || path.join(s.dir, 'report.html'));

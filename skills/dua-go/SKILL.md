@@ -25,7 +25,7 @@ If what they share suggests they may be in danger or thinking of harming themsel
 
     node "<script>" start --agents N --minutes M --owner "Name" --needs "their words" --language "language they write in"
 
-Keep the `id`, `team`, `atOnce` and `waves` it prints. `team` holds the random Muslim names it chose, one Mufti in every five and always at least one. The clock starts now.
+Keep the `id`, `team`, `atOnce` and `waves` it prints. `team` holds the random Muslim names it chose, one Mufti in every five and always at least one. `genders` says who is male or female; a team can have both. The clock starts now.
 
 ## 3. Spawn
 
@@ -40,7 +40,7 @@ Give each a different focus where possible: the owner's stated needs first, then
 
 Send up to `atOnce` spawn calls in one message. If `waves` is more than 1, spawn the next agent as each one finishes, until all N have been spawned. If a spawn fails, record it with `fail --session <id> --agent Bilal --text "reason"`.
 
-Introduce the team by name, tell the user it has started and when it will end. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
+Introduce the team by name as brothers and sisters, tell the user it has started and when it will end. If they send something for the team meanwhile, pass it on with `note --session <id> --text "..."`. If they ask to stop, run `end`; agents stop at their next step.
 
 ## 4. Finish
 

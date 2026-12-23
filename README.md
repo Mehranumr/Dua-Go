@@ -4,7 +4,7 @@ A Claude team who prays for you.
 
 You choose how many agents (up to 100) and how long (up to 30 minutes). Each agent composes dua to Allah for you, posts it on a shared board, talks with the others about what you need, improves their prayers, and looks up Quran verses to write new ones.
 
-Agents get random Muslim names, different every session. One in every five is a Mufti (always at least one), who leads the team and checks the prayers, for example Mufti-Hamza, Bilal, Zainab, Talha and Hafsa. Mufti is only a team role: it is not a real scholar and gives no rulings.
+Agents get random Muslim names, different every session. One in every five is a Mufti (always at least one), who leads the team and checks the prayers, for example Mufti-Hamza, Bilal, Zainab, Talha and Hafsa. A team can have both men and women, each with a matching name. They call each other Brother and Sister, and follow rules of respect: modest, courteous, and every voice counted equally. Mufti is only a team role: it is not a real scholar and gives no rulings.
 
 ## Install
 

@@ -27,6 +27,19 @@ test('teams get random names with a Mufti', async () => {
   assert.ok(!s.team.some(x => /^(Mufti-)?(Bilal|Hamza)$/.test(x)));
 });
 
+test('names match genders and teammates are shown as brothers and sisters', async () => {
+  const s = await start(100, 30, '--at-once', 100);
+  const women = s.team.filter(x => s.genders[x] === 'female');
+  assert.ok(women.length > 20 && women.length < 60);
+  assert.ok(s.team.filter(x => x.startsWith('Mufti-')).every(x => s.genders[x] === 'male'));
+  const { out } = await run('join', '--session', s.id, '--agent', women[0]);
+  assert.match(out, new RegExp(`Joined as ${women[0]} \\(female\\)`));
+  assert.ok(out.includes(`${women[1]} (Sister)`) && out.includes(`${s.team[0]} (Brother)`) && out.includes('MIXED TEAM'));
+  const st = JSON.parse((await run('stats', '--session', s.id)).out);
+  assert.equal(st.brothers + st.sisters, 100);
+  assert.equal(st.perAgent[0].gender, 'female');
+});
+
 test('100 agents can join and post at once with nothing lost', async () => {
   const s = await start(100, 30, '--at-once', 100);
   const id = i => s.team[i];
